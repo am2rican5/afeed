@@ -1,0 +1,27 @@
+{
+  "hook_event_name": "PostToolUse",
+  "session_id": "<session>",
+  "tool_name": "AskUserQuestion",
+  "tool_input": {
+    "questions": [
+      {
+        "question": "Which color?",
+        "header": "Color",
+        "options": [
+          {
+            "label": "Amber",
+            "description": "Choose Amber"
+          },
+          {
+            "label": "Teal",
+            "description": "Choose Teal"
+          }
+        ],
+        "multiSelect": false
+      }
+    ],
+    "answers": {
+      "Which color?": "Teal"
+    }
+  }
+}

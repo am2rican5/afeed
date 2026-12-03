@@ -1,0 +1,5 @@
+{
+  "hook_event_name": "UserPromptSubmit",
+  "session_id": "<session>",
+  "prompt": "What is 2+3?"
+}

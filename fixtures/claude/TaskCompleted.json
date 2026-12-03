@@ -1,0 +1,7 @@
+{
+  "hook_event_name": "TaskCompleted",
+  "session_id": "<session>",
+  "task_id": "1",
+  "task_subject": "Check palette",
+  "task_description": "Check palette"
+}

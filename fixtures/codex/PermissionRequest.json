@@ -1,0 +1,6 @@
+{
+  "hook_event_name": "PermissionRequest",
+  "session_id": "<session>",
+  "turn_id": "<permission-turn>",
+  "tool_name": "Bash"
+}

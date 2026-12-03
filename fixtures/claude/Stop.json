@@ -1,0 +1,6 @@
+{
+  "hook_event_name": "Stop",
+  "session_id": "<session>",
+  "stop_hook_active": false,
+  "last_assistant_message": "2 + 3 = **5**\n\n```feed\n{\"kind\": \"done\", \"title\": \"Arithmetic\", \"summary\": \"2+3 = 5\", \"questions\": []}\n```"
+}

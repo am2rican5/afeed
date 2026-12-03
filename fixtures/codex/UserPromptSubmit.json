@@ -1,0 +1,6 @@
+{
+  "hook_event_name": "UserPromptSubmit",
+  "session_id": "<session>",
+  "turn_id": "<idle-queue-turn>",
+  "prompt": "What is 3+4?"
+}

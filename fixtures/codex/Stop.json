@@ -1,0 +1,7 @@
+{
+  "hook_event_name": "Stop",
+  "session_id": "<session>",
+  "turn_id": "<idle-queue-turn>",
+  "last_assistant_message": "3 + 4 = 7.\n\n```feed\n{\"kind\":\"done\",\"title\":\"PROBE: Addition\",\"summary\":\"3 + 4 = 7.\",\"questions\":[]}\n```",
+  "stop_hook_active": false
+}
