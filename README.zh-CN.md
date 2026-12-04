@@ -64,6 +64,8 @@ sequenceDiagram
 
 交互式会话的回复投递已在 macOS 上使用 Claude Code **2.1.334 和 2.1.335** 以及 Codex CLI **0.173.0** 验证。无头会话只读。请求已过期或卡片提示在终端回答时，请回到终端作答。
 
+在 macOS 上，Claude Desktop 的 Code 标签页和 ChatGPT Desktop 的 Codex 模式均能发布卡片并确认回复已送达。普通聊天未发布卡片。测试版本、关联文件夹的聊天和权限请求的限制见[桌面端兼容性](docs/compatibility.md)。
+
 ## 设置
 
 在**显示设置**中可以选择英语、韩语、日语、简体中文或西班牙语，也可以切换浅色或深色主题。两项默认都跟随系统。更改会同步到其他标签页，不会翻译已有动态。配置保存在 `~/.afeed/config.json` 的 `language`（`auto`、`en`、`ko`、`ja`、`zh`、`es`）和 `theme`（`system`、`light`、`dark`）字段中。

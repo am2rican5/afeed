@@ -64,6 +64,8 @@ Los binarios se distribuyen para macOS y Linux con glibc, en arm64 y x64. En mac
 
 La entrega en sesiones interactivas se ha verificado en macOS con Claude Code **2.1.334 y 2.1.335** y Codex CLI **0.173.0**. Las sesiones sin interfaz son de solo lectura. Si una solicitud caduca o la tarjeta te remite a la terminal, responde allí.
 
+En macOS, la pestaña Code de Claude Desktop y el modo Codex de ChatGPT Desktop publicaron tarjetas y confirmaron la entrega de las respuestas. Los chats normales no publicaron tarjetas. Consulta la [compatibilidad de escritorio](docs/compatibility.md) para ver las versiones probadas y los límites en chats con carpeta y solicitudes de permiso.
+
 ## Configuración
 
 En **Ajustes de vista** puedes elegir inglés, coreano, japonés, chino simplificado o español, y un tema claro u oscuro. Ambos ajustes siguen el sistema por defecto. Los cambios se aplican a todas las pestañas; las publicaciones existentes no se traducen. `~/.afeed/config.json` guarda `language` (`auto`, `en`, `ko`, `ja`, `zh`, `es`) y `theme` (`system`, `light`, `dark`).

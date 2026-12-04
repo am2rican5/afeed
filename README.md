@@ -66,6 +66,8 @@ Release binaries support macOS and glibc-based Linux on arm64 and x64. macOS bui
 
 Interactive delivery was verified on macOS with Claude Code **2.1.334 and 2.1.335** and Codex CLI **0.173.0**. Headless sessions are read-only. If a request expires or a card directs you to the terminal, answer there.
 
+On macOS, Claude Desktop’s Code tab and ChatGPT Desktop’s Codex mode both posted cards and confirmed replies. Ordinary chats did not publish cards. See [desktop compatibility](docs/compatibility.md) for versions, folder-backed chat and permission limits.
+
 ## Settings
 
 In **View settings**, choose English, Korean, Japanese, Simplified Chinese or Spanish, and a light or dark theme. Both follow the system by default. Changes apply across tabs; existing posts are not translated. `~/.afeed/config.json` stores `language` (`auto`, `en`, `ko`, `ja`, `zh`, `es`) and `theme` (`system`, `light`, `dark`).
