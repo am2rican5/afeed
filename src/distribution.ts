@@ -1,0 +1,82 @@
+import { createHash } from "node:crypto";
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, readSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import instructions from "../skills/afeed/SKILL.md" with { type: "text" };
+import installer from "../install.sh" with { type: "text" };
+
+// Both files come from the same release checkout as the verified binary.
+const files = { "SKILL.md": instructions, "scripts/install.sh": installer };
+const stat = (path: string) => lstatSync(path, { throwIfNoEntry: false });
+const digest = (body: string | Buffer) => createHash("sha256").update(body).digest("hex");
+export type Change = (description: string, apply: () => void) => void;
+export interface SkillReceipt { hashes?: Record<string, string>; link?: string }
+
+function matches(root: string, hashes: Record<string, string>) {
+  function check(dir: string, prefix: string): boolean {
+    const entries = readdirSync(dir, { withFileTypes: true });
+    const expected = new Set(Object.keys(files).filter(f => f.startsWith(prefix)).map(f => f.slice(prefix.length).split("/")[0]));
+    return entries.length === expected.size && entries.every(e => {
+      const key = prefix + e.name, path = join(dir, e.name);
+      return expected.has(e.name) && (Object.hasOwn(files, key)
+        ? e.isFile() && digest(readFileSync(path)) === hashes[key]
+        : e.isDirectory() && check(path, key + "/"));
+    });
+  }
+  return stat(root)?.isDirectory() && check(root, "");
+}
+export function manageSkill(home: string, receipt: SkillReceipt, claude: boolean, uninstall: boolean, change: Change) {
+  const root = join(home, ".agents/skills/afeed"), link = join(home, ".claude/skills/afeed");
+  const lock = process.env.XDG_STATE_HOME ? join(process.env.XDG_STATE_HOME, "skills/.skill-lock.json") : join(home, ".agents/.skill-lock.json");
+  let external = false;
+  if (stat(lock)) {
+    try { external = !!JSON.parse(readFileSync(lock, "utf8")).skills?.afeed; }
+    catch { external = true; } // Cannot rule out another installer's ownership.
+  }
+  const owned = !external && receipt.hashes && matches(root, receipt.hashes);
+  if (stat(root) && !owned) console.log(`Keeping ${root}: ${external || !receipt.hashes ? "external skill (possibly npx skills)" : "skill differs from receipt"}.`);
+  if (uninstall) {
+    if (stat(link)) {
+      if (!external && receipt.link === root && stat(link)?.isSymbolicLink() && readlinkSync(link) === root)
+        change(`Remove ${link}`, () => unlinkSync(link));
+      else console.log(`Keeping ${link}: no matching afeed link receipt.`);
+    }
+    if (owned) change(`Remove ${root}`, () => rmSync(root, { recursive: true }));
+    return;
+  }
+  if (!external && (!stat(root) || owned)) {
+    const hashes = Object.fromEntries(Object.entries(files).map(([f, body]) => [f, digest(body)]));
+    if (!owned || !matches(root, hashes)) change(`Install skill at ${root}`, () => {
+      mkdirSync(join(root, "scripts"), { recursive: true });
+      for (const [f, body] of Object.entries(files)) {
+        const tmp = join(dirname(join(root, f)), `.afeed-${crypto.randomUUID()}`);
+        writeFileSync(tmp, body, { flag: "wx", mode: f.endsWith(".sh") ? 0o755 : 0o644 });
+        renameSync(tmp, join(root, f));
+      }
+    });
+    receipt.hashes = hashes;
+  }
+  if (claude && !stat(link) && (!external || stat(root))) {
+    change(`Link ${link} to ${root}`, () => {
+      mkdirSync(dirname(link), { recursive: true }); symlinkSync(root, link);
+    });
+    receipt.link = root;
+  } else if (claude && stat(link) && (!stat(link)?.isSymbolicLink() || resolve(dirname(link), readlinkSync(link)) !== root)) {
+    console.log(`Keeping ${link}: existing path is not the afeed skill link.`);
+  }
+}
+export function removeBinary(home: string, change: Change) {
+  const path = join(home, ".local/bin/afeed"), receipt = join(dirname(path), ".afeed.sha256");
+  if (!stat(path)) return;
+  if (stat(receipt)?.isFile() && stat(path)?.isFile()) {
+    const hash = createHash("sha256"), buf = Buffer.allocUnsafe(128 * 1024), fd = openSync(path, "r");
+    try {
+      let n: number;
+      while ((n = readSync(fd, buf)) > 0) hash.update(buf.subarray(0, n));
+    } finally { closeSync(fd); }
+    if (readFileSync(receipt, "utf8") === hash.digest("hex") + "\n") {
+      change(`Remove ${path} and its receipt`, () => { unlinkSync(path); unlinkSync(receipt); });
+      return;
+    }
+  }
+  console.log(`Keeping ${path}: binary has no matching installer receipt.`);
+}

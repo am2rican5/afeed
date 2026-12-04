@@ -14,14 +14,21 @@ Cuando se acumulan las sesiones de Claude Code y Codex, afeed reúne la activida
 
 ## Inicio rápido
 
-1. **Añade la habilidad** con Node.js 22.20 o posterior. Si tienes un plugin antiguo en `~/.claude/skills/afeed`, [mígralo antes de continuar](docs/packaging.md#upgrading-an-existing-installation).
+```sh
+curl -fsSL https://github.com/am2rican5/afeed/releases/latest/download/install.sh | bash
+```
 
-   ```sh
-   npx skills add am2rican5/afeed -g -a claude-code -a codex
-   ```
+En Codex, abre `/hooks` → **User config**, revisa los comandos de afeed y autoriza los que reconozcas. Abre una sesión nueva, completa un turno y visita <http://127.0.0.1:43127>. En Linux, deja `~/.local/bin/afeed serve` en ejecución.
 
-2. **Instala afeed.** Pídele a cualquiera de los dos agentes «Instala afeed» o ejecuta `~/.agents/skills/afeed/scripts/install.sh`. El instalador configura los hooks de ambos agentes. En macOS también inicia el servidor; en Linux, ejecuta `~/.local/bin/afeed serve` y deja la terminal abierta.
-3. **Autoriza los hooks de Codex.** En Codex, abre `/hooks` → **User config**, revisa los comandos de afeed y marca como fiables solo los que reconozcas. Inicia una sesión nueva y completa un turno. Verás la primera tarjeta en <http://127.0.0.1:43127>.
+El [instalador](install.sh) comprueba la suma de verificación del binario, lo coloca en `~/.local/bin/afeed` y copia la habilidad de la misma versión a `~/.agents/skills/afeed`. Solo configura los agentes detectados: añade el plugin y el enlace de Claude en `~/.claude/skills` o actualiza `~/.codex/hooks.json`. En macOS registra o reinicia el LaunchAgent `dev.afeed.serve`. No modifica los archivos de inicio del shell.
+
+### Otras formas de instalar
+
+Con Node.js 22.20 o posterior, añade la habilidad y pídele a tu agente que instale afeed.
+
+```sh
+npx skills add am2rican5/afeed -g -a claude-code -a codex
+```
 
 ## Cómo usar el feed
 
@@ -91,14 +98,13 @@ curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:43127/api/feed
 
 </details>
 
-<details>
-<summary>¿Cómo actualizo o desinstalo afeed?</summary>
+## Actualizar
 
-Para actualizar, haz una copia de seguridad del feed, vuelve a ejecutar `~/.agents/skills/afeed/scripts/install.sh` y abre sesiones nuevas. Para instalaciones anteriores, consulta la [guía de distribución y actualización](docs/packaging.md).
+Haz una copia de seguridad del feed y vuelve a ejecutar el instalador del inicio rápido. Las habilidades de `npx skills` no se sobrescriben. Para binarios antiguos sin registro de instalación, consulta la [guía de migración](docs/packaging.md#upgrading-an-existing-installation).
 
-`~/.local/bin/afeed uninstall` elimina los hooks, el plugin y el LaunchAgent de macOS gestionados por afeed. Conserva los datos del feed, el binario y la habilidad. En Linux, detén el servidor en primer plano con Ctrl-C.
+## Desinstalar
 
-</details>
+Revisa los cambios con `afeed uninstall --dry-run` y ejecuta `afeed uninstall`. Solo se eliminan los hooks, el plugin, el LaunchAgent, el binario y la habilidad que coincidan con el registro. Se conservan `~/.afeed`, los archivos modificados y las habilidades externas. Para borrar los datos, añade `--purge` y escribe `purge` (sin terminal: `--purge --yes`). Detén antes el servidor en primer plano de Linux.
 
 ## Desarrollo
 
