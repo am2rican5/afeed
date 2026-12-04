@@ -22,6 +22,8 @@ curl -fsSL https://github.com/am2rican5/afeed/releases/latest/download/install.s
 
 [安装程序](install.sh)将校验过的二进制文件放在 `~/.local/bin/afeed`，将同一发行版的技能放在 `~/.agents/skills/afeed`。仅配置检测到的智能体：在 `~/.claude/skills` 下添加 Claude 插件和技能链接，或更新 `~/.codex/hooks.json`。在 macOS 上还会注册或重启 `dev.afeed.serve` LaunchAgent。不会修改 shell 配置。
 
+默认的 SHA-256 检查只验证完整性，不验证 GitHub 构建来源。要先检查脚本，请用 `curl -fsSLo install.sh https://github.com/am2rican5/afeed/releases/latest/download/install.sh` 下载并阅读脚本，再运行 `bash install.sh --verify-attestation`，用 `gh` 验证二进制文件的构建来源。
+
 ### 其他安装方式
 
 也可以用 Node.js 22.20 或更高版本运行以下命令添加技能，然后让智能体安装 afeed。

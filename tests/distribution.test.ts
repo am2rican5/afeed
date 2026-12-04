@@ -59,7 +59,7 @@ test("modified components and an npx takeover survive cleanup; unchanged files d
   expect(run("install", "--agents", "claude,codex").status).toBe(0);
   put(plugin + "/hooks/register.js", "my changes");
   put(".agents/.skill-lock.json", JSON.stringify({ skills: { afeed: { source: "am2rican5/afeed" } } }));
-  put(binary, "my binary"); put(".local/bin/.afeed.sha256", "old receipt");
+  put(binary, "my binary"); put(".local/bin/.afeed.sha256", "0".repeat(64) + `\nfull\n${path(".afeed")}\n`);
   const before = JSON.parse(readFileSync(path(hooks), "utf8"));
   before.hooks.SessionStart[0].hooks[0].timeout++; put(hooks, JSON.stringify(before));
   expect(run("uninstall", "--dry-run").stdout).toContain("Would:");
@@ -75,7 +75,7 @@ test("modified skill is preserved on reinstall and uninstall; binary-only receip
   expect(run("install").status).toBe(0); put(skill + "/SKILL.md", "edited");
   expect(run("install").stdout).toContain("skill differs from receipt");
   expect(run("uninstall").status).toBe(0); expect(readFileSync(path(skill + "/SKILL.md"), "utf8")).toBe("edited");
-  put(binary, "managed"); put(".local/bin/.afeed.sha256", createHash("sha256").update("managed").digest("hex") + "\n");
+  put(binary, "managed"); put(".local/bin/.afeed.sha256", createHash("sha256").update("managed").digest("hex") + `\nminimal\n${path(".afeed")}\n`);
   expect(run("uninstall").status).toBe(0); expect(existsSync(path(binary))).toBe(false);
 });
 test("purge confirms before changing integrations; refuses root, home, unrelated and symlinked directories", () => {
@@ -109,3 +109,81 @@ test("interactive purge requires the literal confirmation even with --yes", asyn
     expect(answered).toBe(true); expect(existsSync(path(".afeed"))).toBe(answer !== "purge");
   }
 });
+test("purge only removes known feed files and generated spool/media children", () => {
+  expect(run("install").status).toBe(0);
+  const uuid = "d1609ea0-be3a-4885-8db2-87c6ebb4cc55";
+  const managed = ["afeed.sqlite", "afeed.sqlite-wal", "afeed.sqlite-shm", "serve.log", `spool/1234567890-${uuid}.json`, `media/${uuid}.png`, `media/${uuid}.part`];
+  const personal = ["notes.txt", "afeed.sqlite.backup", "spool/custom.json", "media/photo.png"];
+  for (const f of [...managed, ...personal]) put(".afeed/" + f, f);
+  symlinkSync(path(".afeed/notes.txt"), path(".afeed/config.json"));
+  expect(run("uninstall", "--purge", "--yes").status).not.toBe(0);
+  rmSync(path(".afeed/config.json"));
+  const preview = run("uninstall", "--purge", "--dry-run");
+  for (const f of personal) expect(preview.stdout).toContain(`Keeping ${path(".afeed/" + f)}`);
+  expect(run("uninstall", "--purge", "--yes").status).toBe(0);
+  for (const f of managed) expect(existsSync(path(".afeed/" + f))).toBe(false);
+  for (const f of personal) expect(readFileSync(path(".afeed/" + f), "utf8")).toBe(f);
+});
+test("bad receipts stop both commands before writing or trusting anything", () => {
+  expect(run("install", "--agents", "codex").status).toBe(0);
+  const initial = JSON.parse(readFileSync(path(".afeed/install.json"), "utf8"));
+  const original = readFileSync(path(hooks), "utf8");
+  for (const [file, bad] of [
+    [".afeed/install.json", "null"], [".afeed/install.json", JSON.stringify({...initial, createdEvents: "Stop"})],
+    [".afeed/install.json", JSON.stringify({...initial, agents: ["other"]})],
+    [".afeed/install.json", JSON.stringify({...initial, agentPlist: "not an afeed job"})],
+    [".local/bin/.afeed.sha256", "null"],
+  ]) {
+    put(".afeed/install.json", JSON.stringify(initial)); put(file, bad);
+    for (const cmd of ["install", "uninstall"]) {
+      expect(run(cmd).stderr).toContain("receipt");
+      expect(readFileSync(path(file), "utf8")).toBe(bad);
+      expect(readFileSync(path(hooks), "utf8")).toBe(original);
+    }
+  }
+});
+test("invalid HOME and redirected integration parents fail closed", () => {
+  for (const invalid of ["", "relative", path("missing")]) {
+    env.HOME = invalid;
+    for (const cmd of ["install", "uninstall"]) expect(run(cmd).stderr).toContain("HOME must be");
+  }
+  env.HOME = home;
+  const outside = mkdtempSync(join(tmpdir(), "afeed outside "));
+  try {
+    for (const f of [".local", ".codex", ".claude", ".agents", ".afeed"]) {
+      symlinkSync(outside, path(f));
+      for (const cmd of ["install", "uninstall"]) expect(run(cmd).stderr).toContain("Refusing redirected");
+      rmSync(path(f));
+    }
+    expect(existsSync(join(outside, "hooks.json"))).toBe(false);
+  } finally { rmSync(outside, { recursive: true }); }
+});
+test("a full binary survives the wrong data directory, missing receipt and still-referenced cleanup", () => {
+  put(binary, "managed");
+  put(".local/bin/.afeed.sha256", createHash("sha256").update("managed").digest("hex") + `\nfull\n${path(".afeed")}\n`);
+  env.AFEED_DATA_DIR = path("other");
+  expect(run("uninstall").stdout).toContain("binary belongs to");
+  delete env.AFEED_DATA_DIR;
+  expect(run("uninstall").stdout).toContain("no matching integration receipt");
+  expect(run("install", "--agents", "codex").status).toBe(0);
+  const before = JSON.parse(readFileSync(path(hooks), "utf8"));
+  before.hooks.Stop.push({ hooks: [{ type: "command", command: `${path(binary)} --version` }] }); put(hooks, JSON.stringify(before));
+  expect(run("uninstall", "--dry-run").stdout).toContain("still referenced");
+  expect(run("uninstall").stdout).toContain("still referenced"); expect(existsSync(path(binary))).toBe(true);
+});
+test("a separate LaunchAgent can retain a matching minimal binary", () => {
+  put(binary, "managed");
+  put(".local/bin/.afeed.sha256", createHash("sha256").update("managed").digest("hex") + `\nminimal\n${path(".afeed")}\n`);
+  put("Library/LaunchAgents/my-job.plist", `<plist><dict><key>Program</key><string>${path(binary)}</string></dict></plist>`);
+  expect(run("uninstall").stdout).toContain("my-job.plist");
+  expect(existsSync(path(binary))).toBe(true);
+});
+for (const [location, value] of [[".agents/.skill-lock.json", '{"skills":{"afeed":{}}}'], ["state/skills/.skill-lock.json", "broken"]]) {
+  test(`both the skill and link survive a conflicting lock at ${location}`, () => {
+    env.XDG_STATE_HOME = path("state");
+    expect(run("install", "--agents", "claude").status).toBe(0);
+    put(location, value);
+    expect(run("uninstall").status).toBe(0);
+    expect(readlinkSync(path(link))).toBe(path(skill)); expect(existsSync(path(skill + "/SKILL.md"))).toBe(true);
+  });
+}

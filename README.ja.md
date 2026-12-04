@@ -22,6 +22,8 @@ Codex の `/hooks` → **User config** で afeed のコマンドを確認し、�
 
 [インストーラー](install.sh)はチェックサムを検証したバイナリを `~/.local/bin/afeed`、同じリリースのスキルを `~/.agents/skills/afeed` に配置します。検出したエージェントだけを設定し、Claude では `~/.claude/skills` にプラグインとスキルへのリンクを追加し、Codex では `~/.codex/hooks.json` を更新します。macOS では `dev.afeed.serve` LaunchAgent を登録または再起動します。シェルの設定は変更しません。
 
+既定の SHA-256 検査は整合性のみを確認し、GitHub でのビルド元は検証しません。先に `curl -fsSLo install.sh https://github.com/am2rican5/afeed/releases/latest/download/install.sh` でスクリプトを保存して内容を読み、`bash install.sh --verify-attestation` を実行すると、`gh` でバイナリのビルド元を検証できます。
+
 ### その他のインストール方法
 
 Node.js 22.20 以降では、次のコマンドでスキルを追加し、エージェントに afeed のインストールを依頼できます。

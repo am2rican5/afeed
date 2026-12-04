@@ -3,7 +3,7 @@ import { dataDir } from "./settings";
 import { hook } from "./hook";
 import { serve } from "./server";
 import { guardPurge, install } from "./install";
-import { homedir } from "node:os";
+import { checkedHome } from "./install-safety";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline/promises";
@@ -25,21 +25,23 @@ try {
       serve(dataDir());
       break;
     case "install": {
+      const home = checkedHome();
       const { values } = parseArgs({ args: process.argv.slice(3), options: {
         agents: { type: "string" }, "no-skill": { type: "boolean" }, "dry-run": { type: "boolean" },
       } });
       const exe = values["dry-run"] && process.env.AFEED_RELEASE_PREVIEW === "1"
-        ? join(homedir(), ".local/bin/afeed") : process.execPath;
+        ? join(home, ".local/bin/afeed") : process.execPath;
       install(dataDir(), exe, false, { agents: values.agents, skill: !values["no-skill"], dryRun: values["dry-run"] });
       break;
     }
     case "uninstall": {
+      const home = checkedHome();
       const { values } = parseArgs({ args: process.argv.slice(3), options: {
         purge: { type: "boolean" }, yes: { type: "boolean" }, "dry-run": { type: "boolean" },
       } });
       const dir = dataDir();
       if (values.purge) {
-        guardPurge(homedir(), dir);
+        guardPurge(home, dir);
         if (!values["dry-run"]) {
           if (process.stdin.isTTY) {
             const rl = createInterface({ input: process.stdin, output: process.stderr });

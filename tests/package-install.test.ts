@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -100,4 +100,39 @@ test("forwards explicit agent and skill choices from the shell entry point", () 
   writeFileSync(join(home, asset + ".sha256"), createHash("sha256").update(probe).digest("hex") + `  ${asset}\n`);
   expect(run("--version", tag, "--agents", "codex", "--no-skill").status).toBe(0);
   expect(readFileSync(join(home, "options"), "utf8")).toBe("install\n--agents\ncodex\n--no-skill\n");
+});
+test("no line prefix or truncated final call starts installation", () => {
+  command("uname", 'touch "$HOME/started"; exit 1');
+  const bytes = readFileSync(script), last = bytes.lastIndexOf(10) + 1;
+  const cuts = new Set<number>([0]);
+  for (let i = 0; i < bytes.length; ++i) if (bytes[i] === 10 || i >= last) cuts.add(i);
+  for (const i of cuts) {
+    spawnSync("/bin/bash", ["-s", "--", "--dry-run"], { input: bytes.subarray(0, i), env: { HOME: home, PATH: commands + ":/usr/bin:/bin" } });
+    expect(existsSync(join(home, "started"))).toBe(false);
+  }
+  run("--dry-run"); expect(existsSync(join(home, "started"))).toBe(true);
+});
+test("bootstrap rejects invalid HOME and redirected binary parents before downloading", () => {
+  for (const invalid of ["", "relative", join(home, "absent")]) {
+    const r = spawnSync(script, [], { encoding: "utf8", env: { HOME: invalid, PATH: commands + ":/usr/bin:/bin" } });
+    expect(r.stderr).toContain("HOME must be");
+  }
+  symlinkSync(commands, join(home, ".local"));
+  expect(run("--minimal").stderr).toContain("redirected binary directory");
+  expect(existsSync(join(commands, "bin"))).toBe(false);
+  expect(existsSync(join(home, "curl.log"))).toBe(false);
+});
+test("interrupted binary rename leaves a recoverable receipt; malformed receipts are not adopted", () => {
+  command("mv", 'case "$*" in *"/bin/afeed") exit 1;; esac; exec /bin/mv "$@"');
+  expect(run("--version", tag, "--minimal").status).not.toBe(0);
+  expect(existsSync(dest)).toBe(false);
+  rmSync(join(commands, "mv"));
+  expect(run("--version", tag, "--minimal").status).toBe(0);
+  const receipt = join(home, ".local/bin/.afeed.sha256");
+  const valid = readFileSync(receipt, "utf8");
+  for (const bad of ["null", valid + "\n", valid.replace("minimal", "invalid"), valid.replace(home, "relative")]) {
+    writeFileSync(receipt, bad);
+    expect(run("--version", tag, "--minimal").stderr).toContain("Invalid binary receipt");
+    expect(readFileSync(receipt, "utf8")).toBe(bad);
+  }
 });

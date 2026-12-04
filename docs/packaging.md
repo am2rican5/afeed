@@ -22,6 +22,8 @@ Pre-receipt binaries (including v0.8.0) are not silently adopted. Move the old e
 
 ## Uninstall
 
-Run `afeed uninstall --dry-run` to inspect the plan, then `afeed uninstall`. Only matching installed components are removed; the default leaves local feed data intact. Stop a foreground Linux server first. `afeed uninstall --purge` also removes `~/.afeed` after you type `purge`; noninteractive use requires `--yes`. It never recursively deletes a custom data path or a symlinked directory. Back up custom data and remove it yourself after reviewing the path.
+Run `afeed uninstall --dry-run` to inspect the plan, then `afeed uninstall`. Only matching installed components are removed; the default leaves local feed data intact. A full binary receipt belongs to the data directory used at installation. A different directory, missing integration receipt or remaining hook or LaunchAgent reference keeps the binary. The rc.1 checksum-only receipt lacks this ownership information: inspect and move both the old binary and its receipt aside before upgrading from that prerelease.
+
+Stop a foreground Linux server first. `afeed uninstall --purge` removes recognized feed files from `~/.afeed` after you type `purge`; noninteractive use requires `--yes`. Unknown files are listed and preserved, even inside `media` and `spool`. Only empty directories are removed. Custom data paths and symlinked directories are never purged.
 
 For installation tests, use a temporary `HOME` and `AFEED_DATA_DIR`. Also set `AFEED_SKIP_LAUNCHCTL=1` on macOS: changing `HOME` alone does not isolate the current user's launchd domain.

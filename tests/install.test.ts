@@ -197,6 +197,21 @@ for (const kind of ["original", "modified", "extra file", "linked skill"] as con
     }
   });
 
+test("legacy uninstall cannot move a matching old plugin onto an unowned directory", async () => {
+  const lab = await sandbox();
+  try {
+    const opts = { home: lab.home, mac: false, agents: "claude", skill: false };
+    install(lab.dir, lab.exe, false, opts);
+    const legacy = join(lab.home, ".claude/skills/afeed"), current = legacy + "-hooks";
+    downgradeReceipt(join(lab.dir, "install.json"), true);
+    writeFileSync(join(current, ".claude-plugin/plugin.json"), legacyManifest);
+    renameSync(current, legacy); mkdirSync(current);
+    install(lab.dir, lab.exe, true, opts);
+    expect(readFileSync(join(legacy, ".claude-plugin/plugin.json"), "utf8")).toBe(legacyManifest);
+    expect(existsSync(join(current, "hooks"))).toBe(false);
+  } finally { await lab.dispose(); }
+});
+
 test("manual and unrelated jobs without matching receipts survive install and uninstall", async () => {
   for (const variant of [
     "manual",

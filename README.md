@@ -24,6 +24,8 @@ In Codex, open `/hooks` → **User config**, review the afeed commands and trust
 
 The [installer](install.sh) downloads a checksummed release binary to `~/.local/bin/afeed` and copies its skill to `~/.agents/skills/afeed`. For detected agents it adds the Claude plugin and skill link under `~/.claude/skills`, or updates `~/.codex/hooks.json`. On macOS it registers or restarts the `dev.afeed.serve` LaunchAgent. It never edits shell profiles.
 
+By default SHA-256 checks integrity, not GitHub build provenance. To inspect the script first, run `curl -fsSLo install.sh https://github.com/am2rican5/afeed/releases/latest/download/install.sh`, read it, then run `bash install.sh --verify-attestation` to verify the binary's provenance with `gh`.
+
 ### Other ways to install
 
 With Node.js 22.20 or later, add the skill below, then ask your agent to install afeed.

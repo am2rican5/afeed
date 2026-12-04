@@ -7,15 +7,14 @@ import {
   renameSync,
   rmdirSync,
   unlinkSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { spawnSync } from "node:child_process";
 import mod from "./claude-mod.js" with { type: "text" };
-import { manageSkill, removeBinary, type Change, type SkillReceipt } from "./distribution";
+import { manageSkill, removeBinary, type Change } from "./distribution";
+import { binaryReceipt, checkedHome, checkDirectories, integrationReceipt, purgeData, type Receipt } from "./install-safety";
 import {
   findNodeAtLocation,
   getNodeValue,
@@ -142,19 +141,6 @@ function remove(text: string, node: Node) {
     text.slice(0, node.offset) + text.slice(end, comma) + text.slice(comma + 1)
   );
 }
-interface Receipt {
-  exe: string;
-  createdFile: boolean;
-  createdHooks: boolean;
-  createdEvents: string[];
-  waitSeconds?: number;
-  pluginDir?: "afeed-hooks";
-  pluginVersion?: string;
-  agentPlist?: string;
-  agents?: string[];
-  pluginWaitSeconds?: number;
-  skill?: SkillReceipt;
-}
 // Old receipts stored the executable and timeout, not file hashes. Reconstruct
 // each complete historical payload; never follow a skill or a child symlink.
 function matchesPlugin(root: string, files: Map<string, string>) {
@@ -215,7 +201,7 @@ export function install(
   exe: string,
   uninstall: boolean,
   {
-    home = homedir(),
+    home = checkedHome(),
     mac = process.platform === "darwin",
     control = launchctl,
     sleep = Bun.sleepSync,
@@ -225,7 +211,17 @@ export function install(
     purge = false,
   } = {},
 ) {
+  home = checkedHome(home);
   if (purge) guardPurge(home, dir);
+  const rel = dir === home || dir.startsWith(home + "/");
+  if (dir === home || dir === "/") throw Error(`Unsafe afeed data directory: ${dir}`);
+  checkDirectories(rel ? home : "/", dir);
+  for (const sub of [".local/bin", ".agents/skills", ".claude/skills", ".codex", ...(mac ? ["Library/LaunchAgents"] : [])])
+    checkDirectories(home, join(home, sub));
+  for (const name of ["token", "config.json"]) {
+    const path = join(dir, name), st = lstatSync(path, { throwIfNoEntry: false });
+    if (st && !st.isFile()) throw Error(`Not a regular file: ${path}`);
+  }
   const change: Change = (description, apply) => {
     console.log(`${dryRun ? "Would: " : ""}${description}`);
     if (!dryRun) apply();
@@ -234,11 +230,12 @@ export function install(
     root = join(home, ".claude", "skills", "afeed-hooks"),
     legacy = join(home, ".claude", "skills", "afeed"),
     receipt = join(dir, "install.json");
-  const saved: Receipt | undefined =
-    JSON.parse(read(receipt, "null")) ?? undefined;
+  const saved = integrationReceipt(receipt, home, exe, () => plist(exe, dir));
+  const binary = binaryReceipt(join(home, ".local/bin/.afeed.sha256"));
+  const afterCleanup = new Map<string, string>();
   const finish = () => {
-    removeBinary(home, change);
-    if (purge) change(`Purge ${dir}`, () => rmSync(dir, { recursive: true, force: true }));
+    removeBinary(home, dir, binary, !!saved, afterCleanup, change);
+    if (purge) purgeData(dir, change);
     else console.log(`Feed data retained at ${dir}.`);
   };
   if (uninstall && !saved) {
@@ -246,10 +243,6 @@ export function install(
     finish();
     return;
   }
-  if (saved && saved.exe !== exe && !uninstall)
-    throw Error(
-      "Installed binary path changed. Uninstall before reinstalling.",
-    );
   if (!["auto", "claude", "codex", "claude,codex", "codex,claude"].includes(agents))
     throw Error("Expected --agents auto, claude, codex or claude,codex");
   const managed = saved?.agents ?? (saved ? ["claude", "codex"] : []);
@@ -361,14 +354,16 @@ export function install(
   }
   if (claude && managed.includes("claude") && saved && !saved.pluginDir) {
     const st = lstatSync(legacy, { throwIfNoEntry: false });
-    if (st?.isDirectory() && previous.some(files => matchesPlugin(legacy, files))) {
+    if (usePlugin && !pluginStat && st?.isDirectory() && previous.some(files => matchesPlugin(legacy, files))) {
       change(`Migrate legacy plugin ${legacy}`, () => renameSync(legacy, root));
     } else if (st) {
       console.warn(`Legacy path does not match the install receipt; leaving it intact: ${legacy}`);
     }
   }
   if (uninstall) {
+    if (useCodex) afterCleanup.set(target, text);
     if (manageAgent && agentExists) {
+      afterCleanup.set(agentFile, "");
       change(`Unload and remove ${agentFile}`, () => { control("bootout", `${domain}/${label}`); unlinkSync(agentFile); });
     }
     const hooks = findNodeAtLocation(tree(text), ["hooks"]);
@@ -383,9 +378,10 @@ export function install(
         if (parent && !parent.isDirectory()) { console.log(`Keeping ${dirname(path)}: not a directory.`); continue; }
         const st = lstatSync(path, { throwIfNoEntry: false });
         if (!st) continue;
-        if (st.isFile() && previous.some(p => p.get(file) === read(path, "")))
+        if (st.isFile() && previous.some(p => p.get(file) === read(path, ""))) {
+          afterCleanup.set(path, "");
           change(`Remove ${path}`, () => unlinkSync(path));
-        else console.log(`Keeping ${path}: differs from plugin receipt.`);
+        } else console.log(`Keeping ${path}: differs from plugin receipt.`);
       }
       for (const sub of ["hooks", ".claude-plugin", ""]) {
         const path = join(root, sub);

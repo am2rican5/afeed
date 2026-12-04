@@ -5,8 +5,16 @@ set -euo pipefail
 main() {
   local repo=am2rican5/afeed releases=https://github.com/am2rican5/afeed/releases
   local tag='' agents=auto minimal=false skill=true verify=false dry=false
-  local os arch asset url tmp bin dest receipt digest old staged='' stamp='' version
+  local os arch asset url tmp bin dest receipt digest staged='' stamp='' version
   local -a args
+  local data mode=full prior=new recorded='' owner='' prior_dir='' pending='' path
+  [[ ${HOME:-} == /* && -d $HOME && $(cd "$HOME" && pwd -P) != / ]] || die 'HOME must be an existing absolute directory other than root'
+  data=${AFEED_DATA_DIR:-$HOME/.afeed}
+  case "$data/" in *//*|*/../*|*/./*|*$'\n'*|*$'\r'*) die 'Expected a normalized absolute data directory' ;; esac
+  [[ $data == /* && $data != "$HOME" ]] || die 'Expected an absolute data directory distinct from HOME'
+  for path in "$HOME/.local" "$HOME/.local/bin"; do
+    [[ ! -L $path && ( ! -e $path || -d $path ) ]] || die "Refusing redirected binary directory: $path"
+  done
   while (($#)); do
     case $1 in
       --version) [[ -n ${2:-} ]] || die '--version needs a tag'; tag=$2; shift 2 ;;
@@ -29,6 +37,7 @@ main() {
   fi
   [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.-]+)?$ ]] || die "Invalid release tag: $tag"
   bin=$HOME/.local/bin; dest=$bin/afeed; receipt=$bin/.afeed.sha256
+  if $minimal; then mode=minimal; fi
   if $verify; then command -v gh >/dev/null || die '--verify-attestation requires gh'; fi
   case :${PATH:-}: in *:"$bin":*) ;; *)
     # Print literal profile entries, not this installer's expanded PATH.
@@ -61,10 +70,23 @@ main() {
     for path in "$dest" "$receipt"; do
       [[ ! -L $path && ( ! -e $path || -f $path ) ]] || die "Not a regular file; preserving $path"
     done
+    if [[ -f $receipt ]]; then
+      {
+        if ! IFS= read -r recorded || ! IFS= read -r owner || ! IFS= read -r prior_dir; then die "Invalid binary receipt: $receipt"; fi
+        IFS= read -r pending || :
+      } < "$receipt"
+      local -a fields=("$recorded" "$owner" "$prior_dir")
+      if [[ -n $pending ]]; then fields+=("$pending"); fi
+      [[ $recorded =~ ^[a-f0-9]{64}$ && ( $owner == full || $owner == minimal ) && $prior_dir == /* && ( -z $pending || $pending == new || $pending =~ ^[a-f0-9]{64}$ ) ]] || die "Invalid binary receipt: $receipt"
+      cmp -s "$receipt" <(printf '%s\n' "${fields[@]}") || die "Invalid binary receipt: $receipt"
+      case "$prior_dir/" in *//*|*/../*|*/./*|*$'\r'*) die "Invalid binary receipt: $receipt" ;; esac
+      [[ $prior_dir == "$data" ]] || die "Binary belongs to $prior_dir; use that data directory"
+      if [[ $owner == full ]]; then mode=full; fi
+    fi
     if [[ -f $dest ]]; then
-      old=$(sha "$dest")
-      [[ -f $receipt && $(cat "$receipt") == "$old" ]] || die "Binary has no matching installer receipt; move $dest aside and rerun."
-    elif [[ -e $receipt ]]; then die "Orphaned receipt; inspect and move $receipt aside before reinstalling."
+      prior=$(sha "$dest")
+      [[ $recorded == "$prior" || $pending == "$prior" ]] || die "Binary has no matching installer receipt; move $dest aside and rerun."
+    elif [[ -e $receipt && $pending != new ]]; then die "Orphaned receipt; inspect and move $receipt aside before reinstalling."
     fi
     args=(install --agents "$agents")
     if ! $skill; then args+=(--no-skill); fi
@@ -73,10 +95,20 @@ main() {
       if ! $minimal; then AFEED_RELEASE_PREVIEW=1 "$tmp/$asset" "${args[@]}" --dry-run; fi
       exit 0
     fi
+    if ! $minimal || [[ -e $data/install.json || -L $data/install.json ]]; then
+      AFEED_RELEASE_PREVIEW=1 "$tmp/$asset" "${args[@]}" --dry-run >/dev/null
+    fi
     mkdir -p "$bin"
     staged=$(mktemp "$bin/.afeed.XXXXXXXX"); stamp=$(mktemp "$bin/.afeed-receipt.XXXXXXXX")
-    cp "$tmp/$asset" "$staged"; chmod 755 "$staged"; printf '%s\n' "$digest" > "$stamp"
-    mv -f "$staged" "$dest"; staged=; mv -f "$stamp" "$receipt"; stamp=
+    cp "$tmp/$asset" "$staged"; chmod 755 "$staged"
+    # Journal both possible hashes first. A failed rename leaves the next
+    # installer able to recognize either the old binary or its replacement.
+    printf '%s\n' "$digest" "$mode" "$data" "$prior" > "$stamp"
+    mv -f "$stamp" "$receipt"; stamp=''
+    mv -f "$staged" "$dest"; staged=''
+    stamp=$(mktemp "$bin/.afeed-receipt.XXXXXXXX")
+    printf '%s\n' "$digest" "$mode" "$data" > "$stamp"
+    mv -f "$stamp" "$receipt"; stamp=''
     echo "Installed afeed $version at $dest"
     if ! $minimal; then "$dest" "${args[@]}"; fi
   )
@@ -88,4 +120,4 @@ sha() {
   printf '%s' "${result%% *}"
 }
 # A truncated curl response must not start a partial install.
-SHELL=${SHELL:-sh} main "$@"
+{ SHELL=${SHELL:-sh} main "$@"; }

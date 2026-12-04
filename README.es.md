@@ -22,6 +22,8 @@ En Codex, abre `/hooks` → **User config**, revisa los comandos de afeed y auto
 
 El [instalador](install.sh) comprueba la suma de verificación del binario, lo coloca en `~/.local/bin/afeed` y copia la habilidad de la misma versión a `~/.agents/skills/afeed`. Solo configura los agentes detectados: añade el plugin y el enlace de Claude en `~/.claude/skills` o actualiza `~/.codex/hooks.json`. En macOS registra o reinicia el LaunchAgent `dev.afeed.serve`. No modifica los archivos de inicio del shell.
 
+Por defecto, SHA-256 comprueba la integridad, no la procedencia de la compilación. Para revisar el script primero, descárgalo con `curl -fsSLo install.sh https://github.com/am2rican5/afeed/releases/latest/download/install.sh`, léelo y ejecuta `bash install.sh --verify-attestation` para verificar con `gh` la procedencia del binario en GitHub.
+
 ### Otras formas de instalar
 
 Con Node.js 22.20 o posterior, añade la habilidad y pídele a tu agente que instale afeed.

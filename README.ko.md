@@ -22,6 +22,8 @@ Codex의 `/hooks` → **User config**에서 afeed 명령을 확인하고 신뢰�
 
 [설치기](install.sh)는 체크섬을 검증한 바이너리를 `~/.local/bin/afeed`에, 같은 릴리스의 스킬을 `~/.agents/skills/afeed`에 설치합니다. 감지된 에이전트만 연동합니다. Claude 플러그인과 스킬 링크는 `~/.claude/skills`에 추가하고, Codex 훅은 `~/.codex/hooks.json`에 기록합니다. macOS에서는 `dev.afeed.serve` LaunchAgent를 등록하거나 재시작합니다. 셸 설정은 변경하지 않습니다.
 
+기본 SHA-256 검사는 파일의 무결성만 확인하며 GitHub 빌드 출처를 증명하지 않습니다. `curl -fsSLo install.sh https://github.com/am2rican5/afeed/releases/latest/download/install.sh`로 스크립트를 내려받아 읽은 뒤 `bash install.sh --verify-attestation`을 실행하면 `gh`로 바이너리의 출처 증명을 검증합니다.
+
 ### 다른 설치 방법
 
 Node.js 22.20 이상에서는 아래 명령으로 스킬을 추가한 뒤 에이전트에게 afeed 설치를 요청할 수 있습니다.
