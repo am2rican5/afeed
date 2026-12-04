@@ -74,19 +74,33 @@ test("drag, touch, revise, undo, replace and edit a persistent deck before sendi
     await expect(other.getByText("후보 2 / 3")).toBeVisible();
     await page.reload();
     await expect(page.getByText("후보 2 / 3")).toBeVisible();
-    page.once("dialog", (d) => d.dismiss());
-    await page.keyboard.press("ArrowRight");
+    const accept = page.getByRole("button", { name: "채택 →" });
+    function answerReplacement(answer: "accept" | "dismiss") {
+      return page.waitForEvent("dialog").then(async (dialog) => {
+        await dialog[answer]();
+        expect(dialog.message()).toContain("나선 대신 교차");
+      });
+    }
+    // The card can paint before the window's keydown effect runs after reload.
+    await Promise.all([
+      answerReplacement("dismiss"),
+      accept.click(),
+    ]);
     await expect(page.getByText("후보 2 / 3")).toBeVisible();
     // This drag still belongs to card 2 when the other tab advances to card 3.
     await other.mouse.move(x, y);
     await other.mouse.down();
-    page.once("dialog", (d) => d.accept());
-    await page.keyboard.press("ArrowRight");
+    await Promise.all([answerReplacement("accept"), page.keyboard.press("ArrowRight")]);
     await expect(other.getByText("후보 3 / 3")).toBeVisible();
     await other.mouse.move(x - 110, y);
     await other.mouse.up();
+    // The other tab can receive the draft update before this tab finishes saving.
+    const undo = page.getByRole("button", { name: "직전 되돌리기" });
+    await expect(page.getByText("후보 3 / 3")).toBeVisible();
+    await expect(undo).toBeEnabled();
     await page.keyboard.press("Backspace");
     await expect(page.getByText("후보 2 / 3")).toBeVisible();
+    await expect(accept).toBeEnabled();
     await other.close();
     const cdp = await context.newCDPSession(page);
     async function touch(dx: number, dy: number) {
@@ -108,14 +122,14 @@ test("drag, touch, revise, undo, replace and edit a persistent deck before sendi
     await shot("revise");
     await page.getByRole("button", { name: "수정 저장" }).click();
     await expect(page.getByText("후보 3 / 3")).toBeVisible();
+    await expect(accept).toBeEnabled();
     await touch(-100, 0);
     await cdp.detach();
     await expect(
       page.getByRole("heading", { name: "결정 요약" }),
     ).toBeVisible();
     await page.getByRole("button", { name: "교차 결정 고치기" }).click();
-    page.once("dialog", (d) => d.accept());
-    await page.keyboard.press("ArrowRight");
+    await Promise.all([answerReplacement("accept"), page.keyboard.press("ArrowRight")]);
     await expect(page.locator(".decision-list li").nth(1)).toContainText(
       "채택 · 선을 조금 더 굵게",
     );
