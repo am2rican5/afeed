@@ -22,3 +22,11 @@ declare module "*.png" {
   const path: string;
   export default path;
 }
+declare module "*skills/afeed/SKILL.md" {
+  const source: string;
+  export default source;
+}
+declare module "*install.sh" {
+  const source: string;
+  export default source;
+}

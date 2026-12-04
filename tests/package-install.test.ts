@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
-const script = resolve("skills/afeed/scripts/install.sh");
+const script = resolve("install.sh");
 const tag = "v0.1.0-rc.1", asset = "afeed-linux-arm64";
 let home: string, commands: string, dest: string;
 function command(name: string, body: string) {
@@ -16,6 +16,7 @@ beforeEach(() => {
   commands = join(home, "tools"); dest = join(home, ".local/bin/afeed");
   mkdirSync(commands);
   command("uname", 'if [ "$1" = -s ]; then echo Linux; else echo aarch64; fi');
+  command("getconf", "echo 'glibc 2.39'");
   command("curl", 'printf "%s\\n" "$*" >> "$HOME/curl.log"; exit 22');
   command("gh", `printf '%s\\n' "$*" >> "$HOME/gh.log"
 if [ "$2" = view ]; then echo ${tag}; exit; fi
@@ -63,4 +64,40 @@ test("unsupported OS or architecture exits before download", () => {
     const r = run(); expect(r.status).toBe(1); expect(r.stderr).toContain("Unsupported");
     expect(existsSync(join(home, "curl.log"))).toBe(false); expect(existsSync(dest)).toBe(false);
   }
+});
+test("supported targets resolve the correct release asset and reject non-glibc Linux", () => {
+  for (const [os, arch, target] of [["Darwin", "arm64", "darwin-arm64"], ["Darwin", "x86_64", "darwin-x64"], ["Linux", "x86_64", "linux-x64"], ["Linux", "aarch64", "linux-arm64"]]) {
+    command("uname", `if [ "$1" = -s ]; then echo ${os}; else echo ${arch}; fi`);
+    const binary = readFileSync(join(home, asset));
+    writeFileSync(join(home, "afeed-" + target), binary);
+    writeFileSync(join(home, "afeed-" + target + ".sha256"), createHash("sha256").update(binary).digest("hex") + `  afeed-${target}\n`);
+    const r = run("--version", tag, "--minimal", "--dry-run");
+    expect(r.stdout).toContain("Would install afeed-" + target);
+    expect(r.stdout).toContain("PATH:");
+    expect(existsSync(dest)).toBe(false);
+  }
+  command("getconf", "exit 1");
+  expect(run("--version", tag).stderr).toContain("glibc required");
+});
+test("a rejected attestation blocks installation before executing or writing the binary", () => {
+  writeFileSync(join(home, "provenance.jsonl"), "invalid");
+  const r = run("--version", tag, "--verify-attestation");
+  expect(r.status).not.toBe(0);
+  expect(readFileSync(join(home, "gh.log"), "utf8")).toContain("attestation verify");
+  expect(existsSync(dest)).toBe(false);
+  expect(existsSync(join(home, "ran"))).toBe(false);
+});
+test("reinstall updates matching binaries but preserves replacements", () => {
+  expect(run("--version", tag, "--minimal").status).toBe(0);
+  expect(run("--version", tag, "--minimal").status).toBe(0);
+  writeFileSync(dest, "mine");
+  expect(run("--version", tag, "--minimal").stderr).toContain("no matching installer receipt");
+  expect(readFileSync(dest, "utf8")).toBe("mine");
+});
+test("forwards explicit agent and skill choices from the shell entry point", () => {
+  const probe = `#!/bin/sh\ncase "$1" in --version) echo ${tag.slice(1)};; install) printf '%s\\n' "$@" > "$HOME/options";; esac\n`;
+  writeFileSync(join(home, asset), probe);
+  writeFileSync(join(home, asset + ".sha256"), createHash("sha256").update(probe).digest("hex") + `  ${asset}\n`);
+  expect(run("--version", tag, "--agents", "codex", "--no-skill").status).toBe(0);
+  expect(readFileSync(join(home, "options"), "utf8")).toBe("install\n--agents\ncodex\n--no-skill\n");
 });

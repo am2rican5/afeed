@@ -14,14 +14,21 @@ Claude Code와 Codex 세션이 늘어나 읽을 로그가 쌓일 때, afeed는 �
 
 ## 빠른 시작
 
-1. **스킬을 추가하세요.** Node.js 22.20 이상이 필요합니다. `~/.claude/skills/afeed`에 예전 플러그인이 있다면 [먼저 이전하세요](docs/packaging.md#upgrading-an-existing-installation).
+```sh
+curl -fsSL https://github.com/am2rican5/afeed/releases/latest/download/install.sh | bash
+```
 
-   ```sh
-   npx skills add am2rican5/afeed -g -a claude-code -a codex
-   ```
+Codex의 `/hooks` → **User config**에서 afeed 명령을 확인하고 신뢰할 항목을 선택하세요. 새 에이전트 세션에서 한 턴을 마친 뒤 <http://127.0.0.1:43127>을 여세요. Linux에서는 `~/.local/bin/afeed serve`를 계속 실행하세요.
 
-2. **afeed를 설치하세요.** 에이전트에게 “afeed 설치해 줘”라고 하거나 `~/.agents/skills/afeed/scripts/install.sh`를 실행하세요. 설치기가 두 에이전트의 훅을 설정합니다. macOS에서는 서버도 시작합니다. Linux에서는 `~/.local/bin/afeed serve`를 실행한 터미널을 열어 두세요.
-3. **Codex 훅을 신뢰하세요.** Codex의 `/hooks` → **User config**에서 afeed 명령을 살펴보고 확인한 항목만 신뢰하세요. 새 에이전트 세션에서 한 턴을 마치면 <http://127.0.0.1:43127>에 첫 카드가 올라옵니다.
+[설치기](install.sh)는 체크섬을 검증한 바이너리를 `~/.local/bin/afeed`에, 같은 릴리스의 스킬을 `~/.agents/skills/afeed`에 설치합니다. 감지된 에이전트만 연동합니다. Claude 플러그인과 스킬 링크는 `~/.claude/skills`에 추가하고, Codex 훅은 `~/.codex/hooks.json`에 기록합니다. macOS에서는 `dev.afeed.serve` LaunchAgent를 등록하거나 재시작합니다. 셸 설정은 변경하지 않습니다.
+
+### 다른 설치 방법
+
+Node.js 22.20 이상에서는 아래 명령으로 스킬을 추가한 뒤 에이전트에게 afeed 설치를 요청할 수 있습니다.
+
+```sh
+npx skills add am2rican5/afeed -g -a claude-code -a codex
+```
 
 ## 피드 사용법
 
@@ -89,14 +96,13 @@ curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:43127/api/feed
 
 </details>
 
-<details>
-<summary>업데이트하거나 제거하려면 어떻게 하나요?</summary>
+## 업데이트
 
-업데이트하려면 피드를 백업하고 `~/.agents/skills/afeed/scripts/install.sh`를 다시 실행한 뒤 새 세션을 여세요. 예전 버전을 사용 중이라면 [배포와 업그레이드](docs/packaging.md)를 참고하세요.
+피드를 백업한 뒤 빠른 시작의 설치기를 다시 실행하세요. `npx skills`로 설치한 스킬은 그대로 둡니다. 영수증이 없는 구버전 바이너리는 [이전 절차](docs/packaging.md#upgrading-an-existing-installation)를 참고하세요.
 
-`~/.local/bin/afeed uninstall`은 afeed가 설치한 훅과 플러그인, macOS LaunchAgent를 제거합니다. 피드 데이터와 바이너리, 스킬은 남습니다. Linux에서 직접 띄운 서버는 Ctrl-C로 멈추세요.
+## 제거
 
-</details>
+`afeed uninstall --dry-run`으로 미리 확인한 뒤 `afeed uninstall`을 실행하세요. 영수증과 일치하는 훅, 플러그인, LaunchAgent, 바이너리와 스킬만 지우며 `~/.afeed`, 수정한 파일, 외부 스킬은 남깁니다. 데이터까지 지우려면 `--purge`를 붙이고 `purge`를 입력하세요(비대화형: `--purge --yes`). Linux 전경 서버는 먼저 종료하세요.
 
 ## 개발
 

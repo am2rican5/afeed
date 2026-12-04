@@ -47,16 +47,33 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: assets
           merge-multiple: true
+      - run: cmp install.sh skills/afeed/scripts/install.sh
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a38 # v3
+        id: attest
+        with:
+          subject-path: |
+            assets/afeed-darwin-arm64
+            assets/afeed-darwin-x64
+            assets/afeed-linux-arm64
+            assets/afeed-linux-x64
       - name: Publish verified assets
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
+          cp "$BUNDLE" assets/provenance.jsonl
+          cp install.sh assets/
           args=()
           if [[ $TAG == *-* ]]; then args+=(--prerelease); fi
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes "${args[@]}" assets/*

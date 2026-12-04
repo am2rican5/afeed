@@ -14,14 +14,21 @@ Claude Code 和 Codex 会话一多，终端日志就看不过来。afeed 把各�
 
 ## 快速开始
 
-1. **添加技能。** 需要 Node.js 22.20 或更高版本。如果 `~/.claude/skills/afeed` 中有旧插件，请[先迁移](docs/packaging.md#upgrading-an-existing-installation)。
+```sh
+curl -fsSL https://github.com/am2rican5/afeed/releases/latest/download/install.sh | bash
+```
 
-   ```sh
-   npx skills add am2rican5/afeed -g -a claude-code -a codex
-   ```
+在 Codex 的 `/hooks` → **User config** 中检查 afeed 命令，只信任你认可的命令。打开新会话，完成一轮对话后访问 <http://127.0.0.1:43127>。在 Linux 上保持 `~/.local/bin/afeed serve` 运行。
 
-2. **安装 afeed。** 让任一智能体“安装 afeed”，或自行运行 `~/.agents/skills/afeed/scripts/install.sh`。安装程序会为两者配置钩子。macOS 会自动启动服务器；在 Linux 上，请运行 `~/.local/bin/afeed serve` 并保持终端开启。
-3. **信任 Codex 钩子。** 在 Codex 中打开 `/hooks` → **User config**，检查 afeed 命令，只信任你认可的命令。新开一个会话，完成一轮对话后，即可在 <http://127.0.0.1:43127> 看到第一张卡片。
+[安装程序](install.sh)将校验过的二进制文件放在 `~/.local/bin/afeed`，将同一发行版的技能放在 `~/.agents/skills/afeed`。仅配置检测到的智能体：在 `~/.claude/skills` 下添加 Claude 插件和技能链接，或更新 `~/.codex/hooks.json`。在 macOS 上还会注册或重启 `dev.afeed.serve` LaunchAgent。不会修改 shell 配置。
+
+### 其他安装方式
+
+也可以用 Node.js 22.20 或更高版本运行以下命令添加技能，然后让智能体安装 afeed。
+
+```sh
+npx skills add am2rican5/afeed -g -a claude-code -a codex
+```
 
 ## 使用动态
 
@@ -89,14 +96,13 @@ curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:43127/api/feed
 
 </details>
 
-<details>
-<summary>如何更新或卸载？</summary>
+## 更新
 
-更新前请备份动态，然后重新运行 `~/.agents/skills/afeed/scripts/install.sh` 并打开新会话。旧版安装请参阅[打包与升级](docs/packaging.md)。
+备份动态并重新运行快速开始中的安装程序。通过 `npx skills` 安装的技能保持不变。旧版二进制文件若没有安装记录，请参阅[迁移说明](docs/packaging.md#upgrading-an-existing-installation)。
 
-`~/.local/bin/afeed uninstall` 会移除受管理的钩子、插件和 macOS LaunchAgent，保留动态数据、二进制文件和技能。Linux 上请按 Ctrl-C 停止前台服务器。
+## 卸载
 
-</details>
+先用 `afeed uninstall --dry-run` 预览，再运行 `afeed uninstall`。仅移除与安装记录一致的钩子、插件、LaunchAgent、二进制文件和技能；保留 `~/.afeed`、修改过的文件和外部技能。要删除数据，请加上 `--purge` 并输入 `purge`（非交互模式使用 `--purge --yes`）。先停止 Linux 前台服务器。
 
 ## 开发
 

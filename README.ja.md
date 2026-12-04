@@ -14,14 +14,21 @@ Claude Code や Codex のセッションが増えてログを読み切れない�
 
 ## クイックスタート
 
-1. **スキルを追加する。** Node.js 22.20 以降が必要です。`~/.claude/skills/afeed` に旧プラグインがある場合は、[先に移行してください](docs/packaging.md#upgrading-an-existing-installation)。
+```sh
+curl -fsSL https://github.com/am2rican5/afeed/releases/latest/download/install.sh | bash
+```
 
-   ```sh
-   npx skills add am2rican5/afeed -g -a claude-code -a codex
-   ```
+Codex の `/hooks` → **User config** で afeed のコマンドを確認し、信頼するものを選びます。新しいセッションで1ターン終えたら <http://127.0.0.1:43127> を開きます。Linux では `~/.local/bin/afeed serve` を起動したままにします。
 
-2. **afeed をインストールする。** どちらかのエージェントに「afeed をインストールして」と頼むか、`~/.agents/skills/afeed/scripts/install.sh` を実行します。インストーラーが両方のフックを設定します。macOS ではサーバーも起動します。Linux では端末で `~/.local/bin/afeed serve` を実行したままにしてください。
-3. **Codex のフックを信頼する。** Codex の `/hooks` → **User config** で afeed のコマンドを確認し、内容を理解したものだけを信頼します。新しいセッションで1ターン終えると、<http://127.0.0.1:43127> に最初のカードが表示されます。
+[インストーラー](install.sh)はチェックサムを検証したバイナリを `~/.local/bin/afeed`、同じリリースのスキルを `~/.agents/skills/afeed` に配置します。検出したエージェントだけを設定し、Claude では `~/.claude/skills` にプラグインとスキルへのリンクを追加し、Codex では `~/.codex/hooks.json` を更新します。macOS では `dev.afeed.serve` LaunchAgent を登録または再起動します。シェルの設定は変更しません。
+
+### その他のインストール方法
+
+Node.js 22.20 以降では、次のコマンドでスキルを追加し、エージェントに afeed のインストールを依頼できます。
+
+```sh
+npx skills add am2rican5/afeed -g -a claude-code -a codex
+```
 
 ## フィードの使い方
 
@@ -89,14 +96,13 @@ curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:43127/api/feed
 
 </details>
 
-<details>
-<summary>更新・アンインストールの手順は？</summary>
+## 更新
 
-更新するには、フィードをバックアップし、`~/.agents/skills/afeed/scripts/install.sh` をもう一度実行して、新しいセッションを開きます。旧版を使っている場合は[配布とアップグレード](docs/packaging.md)を参照してください。
+フィードをバックアップしてクイックスタートのインストーラーを再実行します。`npx skills` のスキルは変更しません。領収書のない旧版は[移行手順](docs/packaging.md#upgrading-an-existing-installation)を参照してください。
 
-`~/.local/bin/afeed uninstall` は afeed が管理するフック、プラグイン、macOS LaunchAgent を削除します。フィードのデータ、バイナリ、スキルは残ります。Linux ではフォアグラウンドのサーバーを Ctrl-C で停止してください。
+## アンインストール
 
-</details>
+`afeed uninstall --dry-run` で確認してから `afeed uninstall` を実行します。記録と一致するフック、プラグイン、LaunchAgent、バイナリ、スキルのみを削除し、`~/.afeed`、編集したファイル、外部スキルは残します。データも消すには `--purge` を付けて `purge` と入力します（非対話時は `--purge --yes`）。Linux のフォアグラウンドサーバーは先に停止してください。
 
 ## 開発
 
