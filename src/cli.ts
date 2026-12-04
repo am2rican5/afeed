@@ -5,6 +5,7 @@ import { serve } from "./server";
 import { guardPurge, install } from "./install";
 import { checkedHome } from "./install-safety";
 import { join } from "node:path";
+import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline/promises";
 import { copyPreview } from "./media";
@@ -30,7 +31,7 @@ try {
         agents: { type: "string" }, "no-skill": { type: "boolean" }, "dry-run": { type: "boolean" },
       } });
       const exe = values["dry-run"] && process.env.AFEED_RELEASE_PREVIEW === "1"
-        ? join(home, ".local/bin/afeed") : process.execPath;
+        ? join(realpathSync(home), ".local/bin/afeed") : process.execPath;
       install(dataDir(), exe, false, { agents: values.agents, skill: !values["no-skill"], dryRun: values["dry-run"] });
       break;
     }

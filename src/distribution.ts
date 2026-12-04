@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, readSync, renameSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync, readSync, realpathSync, renameSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import instructions from "../skills/afeed/SKILL.md" with { type: "text" };
 import installer from "../install.sh" with { type: "text" };
@@ -79,7 +79,9 @@ export function removeBinary(home: string, dir: string, owner: BinaryReceipt | u
     return;
   }
   if (owner && stat(path)?.isFile()) {
-    const forms = [path, path.replaceAll("'", "'\\''"), path.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"), "~/.local/bin/afeed", "$HOME/.local/bin/afeed", "${HOME}/.local/bin/afeed"];
+    const forms = ["~/.local/bin/afeed", "$HOME/.local/bin/afeed", "${HOME}/.local/bin/afeed"];
+    for (const p of new Set([path, realpathSync(path)]))
+      forms.push(p, p.replaceAll("'", "'\\''"), p.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;"));
     const sources = [".codex/hooks.json", ".claude/settings.json", ".claude/settings.local.json", ".claude/skills/afeed-hooks/hooks/hooks.json", ".claude/skills/afeed/hooks/hooks.json"];
     const jobs = join(home, "Library/LaunchAgents");
     try {

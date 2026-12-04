@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -187,3 +187,16 @@ for (const [location, value] of [[".agents/.skill-lock.json", '{"skills":{"afeed
     expect(readlinkSync(path(link))).toBe(path(skill)); expect(existsSync(path(skill + "/SKILL.md"))).toBe(true);
   });
 }
+test("release preflight recognizes the installed executable through a HOME alias", () => {
+  mkdirSync(path("physical/.local/bin"), { recursive: true });
+  symlinkSync(path("physical"), path("alias"));
+  env.HOME = path("alias");
+  const installed = join(env.HOME, binary);
+  copyFileSync(exe, installed);
+  expect(spawnSync(installed, ["install", "--agents", "codex"], { env }).status).toBe(0);
+  const original = readFileSync(join(env.HOME, hooks));
+  env.AFEED_RELEASE_PREVIEW = "1";
+  const r = run("install", "--agents", "codex", "--dry-run");
+  expect(r.status).toBe(0);
+  expect(readFileSync(join(env.HOME, hooks))).toEqual(original);
+});
