@@ -34,6 +34,7 @@ for (const original of [
       const calls: string[][] = [],
         opts = {
           home: lab.home,
+          agents: "claude,codex", skill: false,
           mac: true,
           control: (...argv: string[]) => {
             calls.push(argv);
@@ -89,7 +90,7 @@ for (const original of [
 test("uninstall preserves a later user edit instead of restoring a backup", async () => {
   const lab = await sandbox();
   try {
-    const opts = { home: lab.home, mac: false };
+    const opts = { home: lab.home, mac: false, agents: "claude,codex", skill: false };
     install(lab.dir, lab.exe, false, opts);
     const path = join(lab.home, ".codex/hooks.json");
     writeFileSync(
@@ -108,7 +109,7 @@ test("uninstall preserves a later user edit instead of restoring a backup", asyn
 for (const phase of [1,2] as const) test(`phase ${phase} upgrade preserves trusted Codex definitions`, async () => {
   const lab = await sandbox();
   try {
-    const opts = { home: lab.home, mac: false };
+    const opts = { home: lab.home, mac: false, agents: "claude,codex", skill: false };
     install(lab.dir, lab.exe, false, opts);
     const path = join(lab.home, ".codex/hooks.json"),
       before = JSON.parse(readFileSync(path, "utf8"));
@@ -133,7 +134,7 @@ for (const phase of [1,2] as const) test(`phase ${phase} upgrade preserves trust
 for (const modified of [false, true]) test(`rename installed Claude plugin (modified: ${modified})`, async () => {
   const lab = await sandbox();
   try {
-    const opts = { home: lab.home, mac: false };
+    const opts = { home: lab.home, mac: false, agents: "claude,codex", skill: false };
     install(lab.dir, lab.exe, false, opts);
     const manifest = join(lab.home, ".claude/skills/afeed-hooks/.claude-plugin/plugin.json");
     const codex = join(lab.home, ".codex/hooks.json");
@@ -160,7 +161,7 @@ for (const kind of ["original", "modified", "extra file", "linked skill"] as con
   test(`legacy Claude plugin migration: ${kind}`, async () => {
     const lab = await sandbox();
     try {
-      const opts = { home: lab.home, mac: false };
+      const opts = { home: lab.home, mac: false, agents: "claude,codex", skill: false };
       const hooks = join(lab.home, ".claude/skills/afeed-hooks");
       const old = join(lab.home, ".claude/skills/afeed");
       const receipt = join(lab.dir, "install.json");
@@ -196,7 +197,22 @@ for (const kind of ["original", "modified", "extra file", "linked skill"] as con
     }
   });
 
-test("manual afeed plist can be adopted; unrelated jobs or changed labels survive install and uninstall", async () => {
+test("legacy uninstall cannot move a matching old plugin onto an unowned directory", async () => {
+  const lab = await sandbox();
+  try {
+    const opts = { home: lab.home, mac: false, agents: "claude", skill: false };
+    install(lab.dir, lab.exe, false, opts);
+    const legacy = join(lab.home, ".claude/skills/afeed"), current = legacy + "-hooks";
+    downgradeReceipt(join(lab.dir, "install.json"), true);
+    writeFileSync(join(current, ".claude-plugin/plugin.json"), legacyManifest);
+    renameSync(current, legacy); mkdirSync(current);
+    install(lab.dir, lab.exe, true, opts);
+    expect(readFileSync(join(legacy, ".claude-plugin/plugin.json"), "utf8")).toBe(legacyManifest);
+    expect(existsSync(join(current, "hooks"))).toBe(false);
+  } finally { await lab.dispose(); }
+});
+
+test("manual and unrelated jobs without matching receipts survive install and uninstall", async () => {
   for (const variant of [
     "manual",
     "different label",
@@ -220,15 +236,8 @@ test("manual afeed plist can be adopted; unrelated jobs or changed labels surviv
         },
       };
       install(lab.dir, lab.exe, false, opts);
-      if (variant === "manual") {
-        expect(calls).toEqual(["bootout", "print", "bootstrap"]);
-        expect(readFileSync(path, "utf8")).not.toBe(manual);
-        // A receipt exists, but this file was replaced after installation.
-        writeFileSync(path, manual.replace("dev.afeed.serve", "dev.different"));
-      } else {
-        expect(calls).toEqual([]);
-        expect(readFileSync(path, "utf8")).toBe(manual);
-      }
+      expect(calls).toEqual([]);
+      expect(readFileSync(path, "utf8")).toBe(manual);
       const before = readFileSync(path, "utf8");
       calls.length = 0;
       install(lab.dir, lab.exe, true, opts);

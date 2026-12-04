@@ -5,9 +5,9 @@ description: Install or update afeed, open its local Claude Code and Codex sessi
 
 ## Install or update
 
-Before running anything, tell the user the installer replaces `~/.local/bin/afeed`, installs the Claude plugin at `~/.claude/skills/afeed-hooks`, updates `~/.codex/hooks.json`, and on macOS registers or restarts the `dev.afeed.serve` LaunchAgent. On Linux it installs no service.
+Explain the changes first: the installer replaces its binary at `~/.local/bin/afeed`, installs the release skill in `~/.agents/skills/afeed` unless externally managed, and configures detected agents. Claude gets a local plugin and skill link; Codex gets user hooks. macOS registers or restarts `dev.afeed.serve`; Linux has no managed service.
 
-Run `scripts/install.sh` **relative to this SKILL.md**, not the working repository. Use `--version vX.Y.Z` for a requested release (including prerelease tags), or `--minimal` if the user wants only the binary. Private releases need `gh` authenticated with read access. Relay installer output and errors. For a full install, ask the user to review and trust the afeed commands in Codex `/hooks` → **User config**, then open fresh Claude Code and Codex sessions. Trust is the user's decision.
+Run `scripts/install.sh` **relative to this SKILL.md**. Use `--version vX.Y.Z` for a pinned release, `--minimal` for binary only or `--dry-run` to preview. Relay any preservation warnings. For Codex, ask the user to review the afeed commands under `/hooks` → **User config** and trust those they recognize. Open fresh sessions afterward.
 
 ## Open or check the feed
 
@@ -15,4 +15,4 @@ The default feed is <http://127.0.0.1:43127>. If configured otherwise, use the h
 
 ## Uninstall
 
-Run `~/.local/bin/afeed uninstall` to remove the managed hooks, plugin and macOS LaunchAgent. Feed data, binary and this skill remain. On Linux the user can stop the foreground server with Ctrl-C.
+Run `~/.local/bin/afeed uninstall` to remove receipt-matching hooks, plugin, LaunchAgent, skill and binary. External skills and feed data remain. Use `--dry-run` for a preview. Only request `--purge` if the user explicitly wants to delete feed data. On Linux, stop the foreground server with Ctrl-C.

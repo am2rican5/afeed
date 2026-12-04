@@ -9,12 +9,12 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { spawnSync } from "node:child_process";
 import mod from "./claude-mod.js" with { type: "text" };
-import { parse as parsePlist } from "plist";
+import { manageSkill, removeBinary, type Change } from "./distribution";
+import { binaryReceipt, checkedHome, checkDirectories, integrationReceipt, purgeData, type Receipt } from "./install-safety";
 import {
   findNodeAtLocation,
   getNodeValue,
@@ -141,16 +141,6 @@ function remove(text: string, node: Node) {
     text.slice(0, node.offset) + text.slice(end, comma) + text.slice(comma + 1)
   );
 }
-interface Receipt {
-  exe: string;
-  createdFile: boolean;
-  createdHooks: boolean;
-  createdEvents: string[];
-  waitSeconds?: number;
-  pluginDir?: "afeed-hooks";
-  pluginVersion?: string;
-  agentPlist?: string;
-}
 // Old receipts stored the executable and timeout, not file hashes. Reconstruct
 // each complete historical payload; never follow a skill or a child symlink.
 function matchesPlugin(root: string, files: Map<string, string>) {
@@ -189,44 +179,6 @@ function plist(exe: string, dir: string) {
 <key>StandardOutPath</key><string>${xml(join(dir, "serve.log"))}</string>
 </dict></plist>\n`;
 }
-function ownsAgent(file: string, exe: string, dir: string, receipt?: Receipt) {
-  try {
-    const body = read(file, ""),
-      job = parsePlist(body);
-    if (
-      !job ||
-      typeof job !== "object" ||
-      !("Label" in job) ||
-      job.Label !== label
-    )
-      return false;
-    if (receipt?.agentPlist === body) return true;
-    const env = job.EnvironmentVariables;
-    return (
-      isDeepStrictEqual(job.ProgramArguments, [exe, "serve"]) &&
-      job.KeepAlive === true &&
-      Object.keys(job).every((k) =>
-        [
-          "Label",
-          "ProgramArguments",
-          "EnvironmentVariables",
-          "KeepAlive",
-          "RunAtLoad",
-          "StandardErrorPath",
-          "StandardOutPath",
-          "WorkingDirectory",
-        ].includes(k),
-      ) &&
-      !!env &&
-      typeof env === "object" &&
-      "AFEED_DATA_DIR" in env &&
-      env.AFEED_DATA_DIR === dir &&
-      Object.keys(env).every((k) => k === "AFEED_DATA_DIR" || k === "PATH")
-    );
-  } catch {
-    return false;
-  }
-}
 function launchctl(...args: string[]) {
   // Exercise plist generation without touching the logged-in user's launchd domain.
   if (process.env.AFEED_SKIP_LAUNCHCTL === "1") return false;
@@ -237,34 +189,71 @@ function launchctl(...args: string[]) {
     throw r.error ?? Error(r.stderr.trim() || `launchctl ${args[0]}: ${r.status}`);
   return true;
 }
+export function guardPurge(home: string, dir: string) {
+  const st = lstatSync(dir, { throwIfNoEntry: false });
+  if (resolve(dir) !== join(resolve(home), ".afeed") || dir === "/" || dir === resolve(home) || (st && !st.isDirectory()))
+    throw Error(`Refusing purge: expected the non-symlink data directory ${join(home, ".afeed")}; got ${dir}`);
+  if (st && !/^[0-9a-f]{64}\n?$/.test(read(join(dir, "token"), "")))
+    throw Error(`Refusing purge: ${dir} has no recognizable afeed token.`);
+}
 export function install(
   dir: string,
   exe: string,
   uninstall: boolean,
   {
-    home = homedir(),
+    home = checkedHome(),
     mac = process.platform === "darwin",
     control = launchctl,
     sleep = Bun.sleepSync,
+    agents = "auto",
+    skill = true,
+    dryRun = false,
+    purge = false,
   } = {},
 ) {
+  home = checkedHome(home);
+  if (purge) guardPurge(home, dir);
+  const rel = dir === home || dir.startsWith(home + "/");
+  if (dir === home || dir === "/") throw Error(`Unsafe afeed data directory: ${dir}`);
+  checkDirectories(rel ? home : "/", dir);
+  for (const sub of [".local/bin", ".agents/skills", ".claude/skills", ".codex", ...(mac ? ["Library/LaunchAgents"] : [])])
+    checkDirectories(home, join(home, sub));
+  for (const name of ["token", "config.json"]) {
+    const path = join(dir, name), st = lstatSync(path, { throwIfNoEntry: false });
+    if (st && !st.isFile()) throw Error(`Not a regular file: ${path}`);
+  }
+  const change: Change = (description, apply) => {
+    console.log(`${dryRun ? "Would: " : ""}${description}`);
+    if (!dryRun) apply();
+  };
   const target = join(home, ".codex", "hooks.json"),
     root = join(home, ".claude", "skills", "afeed-hooks"),
     legacy = join(home, ".claude", "skills", "afeed"),
     receipt = join(dir, "install.json");
-  const saved: Receipt | undefined =
-    JSON.parse(read(receipt, "null")) ?? undefined;
+  const saved = integrationReceipt(receipt, home, exe, () => plist(exe, dir));
+  const binary = binaryReceipt(join(home, ".local/bin/.afeed.sha256"));
+  const afterCleanup = new Map<string, string>();
+  const finish = () => {
+    removeBinary(home, dir, binary, !!saved, afterCleanup, change);
+    if (purge) purgeData(dir, change);
+    else console.log(`Feed data retained at ${dir}.`);
+  };
   if (uninstall && !saved) {
-    console.log("afeed is not installed.");
+    console.log("No integration receipt; keeping any existing hooks, plugin and skill.");
+    finish();
     return;
   }
-  if (saved && saved.exe !== exe && !uninstall)
-    throw Error(
-      "Installed binary path changed. Uninstall before reinstalling.",
-    );
-  const waitSeconds = settings(dir).gateTimeoutSeconds;
+  if (!["auto", "claude", "codex", "claude,codex", "codex,claude"].includes(agents))
+    throw Error("Expected --agents auto, claude, codex or claude,codex");
+  const managed = saved?.agents ?? (saved ? ["claude", "codex"] : []);
+  const selected = uninstall ? managed : agents !== "auto" ? agents.split(",")
+    : ["claude", "codex"].filter(a => Bun.which(a) || existsSync(join(home, "." + a)));
+  for (const a of ["claude", "codex"]) if (!selected.includes(a))
+    console.log(`Skipping ${a}: ${uninstall ? "no installation receipt" : agents === "auto" ? "not detected" : "not selected"}.`);
+  const claude = selected.includes("claude"), codex = selected.includes("codex");
+  const config = settings(dir), waitSeconds = config.gateTimeoutSeconds;
   const templates = plugin(saved?.exe ?? exe, dir, releaseVersion, waitSeconds);
-  const priorTimeout = saved?.waitSeconds ?? 610;
+  const priorTimeout = saved?.pluginWaitSeconds ?? saved?.waitSeconds ?? 610;
   const previous = saved?.pluginVersion
     ? [plugin(saved.exe, dir, saved.pluginVersion, priorTimeout)]
     : saved
@@ -274,37 +263,49 @@ export function install(
   const agentExists = mac && !!lstatSync(agentFile, { throwIfNoEntry: false });
   const manageAgent =
     mac &&
-    (!agentExists || ownsAgent(agentFile, saved?.exe ?? exe, dir, saved));
+    (!agentExists || (!!saved?.agentPlist && lstatSync(agentFile).isFile() && read(agentFile, "") === saved.agentPlist));
   if (mac && !manageAgent)
     console.warn(
       `LaunchAgent unchanged: label or job does not match afeed ownership: ${agentFile}`,
     );
   const domain = `gui/${process.getuid?.()}`;
-  const original = read(target, "{}"),
-    existed = existsSync(target);
+  const targetStat = codex ? lstatSync(target, { throwIfNoEntry: false }) : undefined;
+  const useCodex = codex && (!targetStat || targetStat.isFile());
+  if (codex && !useCodex) {
+    if (!uninstall) throw Error(`Not a regular file: ${target}`);
+    console.log(`Keeping ${target}: not a regular file.`);
+  }
+  const original = useCodex ? read(target, "{}") : "{}", existed = !!targetStat;
   let text = original;
   const state: Receipt = saved ?? {
     exe,
-    createdFile: !existed,
+    createdFile: false,
     createdHooks: false,
     createdEvents: [] as string[],
   };
-  const pluginStat = lstatSync(root, { throwIfNoEntry: false });
-  if (pluginStat && (!saved?.pluginDir || !pluginStat.isDirectory()))
-    throw Error(`Existing plugin not owned by afeed: ${root}`);
-  for (const sub of [".claude-plugin", "hooks"]) {
-    const st = lstatSync(join(root, sub), { throwIfNoEntry: false });
-    if (st && !st.isDirectory()) throw Error(`Not a plugin directory: ${join(root, sub)}`);
+  if (useCodex && !managed.includes("codex")) state.createdFile = !existed;
+  let usePlugin = claude;
+  const pluginStat = claude && lstatSync(root, { throwIfNoEntry: false });
+  if (pluginStat && (!saved?.pluginDir || !pluginStat.isDirectory())) {
+    if (!uninstall) throw Error(`Existing plugin not owned by afeed: ${root}`);
+    console.log(`Keeping ${root}: not a managed plugin directory.`);
+    usePlugin = false;
   }
-  for (const [file, body] of templates) {
-    const installed = read(join(root, file), body);
-    if (installed !== body && !previous.some(template => installed === template.get(file)))
-      throw Error(`Modified plugin; leaving it intact: ${file}`);
+  if (usePlugin && !uninstall) {
+    for (const sub of [".claude-plugin", "hooks"]) {
+      const st = lstatSync(join(root, sub), { throwIfNoEntry: false });
+      if (st && !st.isDirectory()) throw Error(`Not a plugin directory: ${join(root, sub)}`);
+    }
+    for (const [file, body] of templates) {
+      const installed = read(join(root, file), body);
+      if (installed !== body && !previous.some(template => installed === template.get(file)))
+        throw Error(`Modified plugin; leaving it intact: ${file}`);
+    }
   }
-  for (const event of events.codex) {
+  for (const event of useCodex ? events.codex : []) {
     const expected = group("codex", event, state.exe, dir, waitSeconds);
     const prior =
-      saved && group("codex", event, state.exe, dir, saved.waitSeconds ?? 610);
+      managed.includes("codex") && group("codex", event, state.exe, dir, saved?.waitSeconds ?? 610);
     const obj = tree(text),
       hooks = findNodeAtLocation(obj, ["hooks"]),
       arr = findNodeAtLocation(obj, ["hooks", event]);
@@ -313,13 +314,14 @@ export function install(
     const matches =
       arr?.children?.filter(
         (n) =>
-          isDeepStrictEqual(getNodeValue(n), expected) ||
+          (!uninstall && isDeepStrictEqual(getNodeValue(n), expected)) ||
           (!!prior && isDeepStrictEqual(getNodeValue(n), prior)),
       ) ?? [];
-    if (matches.length > 1 || (matches.length && !saved))
+    if (!uninstall && (matches.length > 1 || (matches.length && !managed.includes("codex"))))
       throw Error(`Ambiguous existing ${event} hook`);
     if (uninstall) {
-      if (matches.length) text = remove(text, matches[0]);
+      if (matches.length === 1) text = remove(text, matches[0]);
+      else if (arr?.children?.length) console.log(`Keeping ${target} ${event}: no unique hook matching the receipt.`);
       const empty = findNodeAtLocation(tree(text), ["hooks", event]);
       if (
         state.createdEvents.includes(event) &&
@@ -350,52 +352,66 @@ export function install(
       }
     }
   }
-  if (saved && !saved.pluginDir) {
+  if (claude && managed.includes("claude") && saved && !saved.pluginDir) {
     const st = lstatSync(legacy, { throwIfNoEntry: false });
-    if (st?.isDirectory() && previous.some(files => matchesPlugin(legacy, files))) {
-      renameSync(legacy, root);
+    if (usePlugin && !pluginStat && st?.isDirectory() && previous.some(files => matchesPlugin(legacy, files))) {
+      change(`Migrate legacy plugin ${legacy}`, () => renameSync(legacy, root));
     } else if (st) {
       console.warn(`Legacy path does not match the install receipt; leaving it intact: ${legacy}`);
     }
   }
   if (uninstall) {
+    if (useCodex) afterCleanup.set(target, text);
     if (manageAgent && agentExists) {
-      control("bootout", `${domain}/${label}`);
-      unlinkSync(agentFile);
+      afterCleanup.set(agentFile, "");
+      change(`Unload and remove ${agentFile}`, () => { control("bootout", `${domain}/${label}`); unlinkSync(agentFile); });
     }
     const hooks = findNodeAtLocation(tree(text), ["hooks"]);
     if (state.createdHooks && hooks && !hooks.children?.length)
       text = remove(text, hooks.parent!);
-    if (state.createdFile && existed && text === "{}") unlinkSync(target);
-    else if (text !== original) save(target, text);
-    for (const file of templates.keys())
-      if (existsSync(join(root, file))) unlinkSync(join(root, file));
-    for (const path of ["hooks", ".claude-plugin", ""])
-      try {
-        rmdirSync(join(root, path));
-      } catch (e) {
-        if (
-          !["ENOENT", "ENOTEMPTY"].includes(
-            (e as NodeJS.ErrnoException).code ?? "",
-          )
-        )
-          throw e;
+    if (useCodex && state.createdFile && existed && text === "{}")
+      change(`Remove ${target}`, () => unlinkSync(target));
+    else if (text !== original) change(`Remove managed hooks from ${target}`, () => save(target, text));
+    if (usePlugin) {
+      for (const file of templates.keys()) {
+        const path = join(root, file), parent = lstatSync(dirname(path), { throwIfNoEntry: false });
+        if (parent && !parent.isDirectory()) { console.log(`Keeping ${dirname(path)}: not a directory.`); continue; }
+        const st = lstatSync(path, { throwIfNoEntry: false });
+        if (!st) continue;
+        if (st.isFile() && previous.some(p => p.get(file) === read(path, ""))) {
+          afterCleanup.set(path, "");
+          change(`Remove ${path}`, () => unlinkSync(path));
+        } else console.log(`Keeping ${path}: differs from plugin receipt.`);
       }
-    unlinkSync(receipt);
-    console.log("afeed hooks removed. Local feed data retained.");
+      for (const sub of ["hooks", ".claude-plugin", ""]) {
+        const path = join(root, sub);
+        if (lstatSync(path, { throwIfNoEntry: false })?.isDirectory() && !readdirSync(path).length)
+          change(`Remove empty ${path}`, () => rmdirSync(path));
+        else if (!dryRun && existsSync(path)) console.log(`Keeping ${path}: not empty or not a directory.`);
+      }
+    }
+    manageSkill(home, state.skill ?? {}, claude, true, change);
+    change(`Remove integration receipt ${receipt}`, () => unlinkSync(receipt));
+    finish();
   } else {
-    initToken(dir);
+    change(`Initialize afeed data at ${dir}`, () => initToken(dir));
     const agentBody = manageAgent ? plist(exe, dir) : undefined;
-    state.waitSeconds = waitSeconds;
-    state.pluginDir = "afeed-hooks";
-    state.pluginVersion = releaseVersion;
+    state.agents = [...new Set([...managed, ...selected])];
+    if (codex) state.waitSeconds = waitSeconds;
+    if (claude) {
+      state.pluginDir = "afeed-hooks";
+      state.pluginVersion = releaseVersion;
+      state.pluginWaitSeconds = waitSeconds;
+      for (const [file, body] of templates)
+        if (read(join(root, file), "") !== body) change(`Install ${join(root, file)}`, () => save(join(root, file), body));
+    }
+    if (text !== original) change(`Install hooks in ${target}`, () => save(target, text));
+    if (skill) manageSkill(home, state.skill ??= {}, claude, false, change);
     if (agentBody) state.agentPlist = agentBody;
-    save(receipt, JSON.stringify(state));
-    for (const [file, body] of templates)
-      if (read(join(root, file), "") !== body) save(join(root, file), body);
-    if (text !== original) save(target, text);
+    change(`Record integrations at ${receipt}`, () => save(receipt, JSON.stringify(state)));
     if (agentBody) {
       const service = `${domain}/${label}`;
+      change(`Install or restart LaunchAgent ${agentFile}`, () => {
       save(agentFile, agentBody);
       try {
         if (agentExists) {
@@ -414,9 +430,10 @@ export function install(
       } catch (err) {
         throw Error(`${err instanceof Error ? err.message : err}\nManual recovery after unload: launchctl bootstrap ${domain} ${quote(agentFile)}`);
       }
+      });
     }
-    console.log(
-      `Claude: ${root}\nCodex: /hooks → User config (${target}) → review and trust the afeed hooks. Open new Claude Code and Codex sessions.${manageAgent ? "\nLaunchAgent: " + agentFile + (process.env.AFEED_SKIP_LAUNCHCTL === "1" ? " (launchctl skipped)" : "") : mac ? "" : "\nNo Linux service installed. Start manually: afeed serve"}`,
-    );
+    if (!mac) console.log(`No Linux service installed. Start manually: ${exe} serve`);
+    if (codex) console.log("Codex: open /hooks → User config; review and trust the afeed hooks.");
+    console.log(`Open a new agent session and finish a turn. Feed: ${config.url}`);
   }
 }

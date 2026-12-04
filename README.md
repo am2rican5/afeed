@@ -16,14 +16,23 @@ When Claude Code and Codex sessions pile up, afeed turns their terminal output i
 
 ## Quick start
 
-1. **Add the skill** with Node.js 22.20 or later. If `~/.claude/skills/afeed` holds an old plugin, [migrate it first](docs/packaging.md#upgrading-an-existing-installation).
+```sh
+curl -fsSL https://github.com/am2rican5/afeed/releases/latest/download/install.sh | bash
+```
 
-   ```sh
-   npx skills add am2rican5/afeed -g -a claude-code -a codex
-   ```
+In Codex, open `/hooks` → **User config**, review the afeed commands and trust those you recognize. Open a fresh agent session, finish a turn and visit <http://127.0.0.1:43127>. On Linux, keep `~/.local/bin/afeed serve` running.
 
-2. **Install afeed.** Ask either agent “Install afeed” or run `~/.agents/skills/afeed/scripts/install.sh`. The installer sets up both agents’ hooks. On macOS it starts the server; on Linux, run `~/.local/bin/afeed serve` and leave it running.
-3. **Trust the Codex hooks.** Open `/hooks` → **User config** in Codex, review the afeed commands and trust the ones you recognize. Start a fresh agent session and finish a turn. Its first card appears at <http://127.0.0.1:43127>.
+The [installer](install.sh) downloads a checksummed release binary to `~/.local/bin/afeed` and copies its skill to `~/.agents/skills/afeed`. For detected agents it adds the Claude plugin and skill link under `~/.claude/skills`, or updates `~/.codex/hooks.json`. On macOS it registers or restarts the `dev.afeed.serve` LaunchAgent. It never edits shell profiles.
+
+By default SHA-256 checks integrity, not GitHub build provenance. To inspect the script first, run `curl -fsSLo install.sh https://github.com/am2rican5/afeed/releases/latest/download/install.sh`, read it, then run `bash install.sh --verify-attestation` to verify the binary's provenance with `gh`.
+
+### Other ways to install
+
+With Node.js 22.20 or later, add the skill below, then ask your agent to install afeed.
+
+```sh
+npx skills add am2rican5/afeed -g -a claude-code -a codex
+```
 
 ## Using the feed
 
@@ -93,14 +102,13 @@ curl -fsS --max-time 3 -o /dev/null http://127.0.0.1:43127/api/feed
 
 </details>
 
-<details>
-<summary>How do I update or uninstall?</summary>
+## Update
 
-To update, back up your feed, run `~/.agents/skills/afeed/scripts/install.sh` again and start fresh sessions. See [packaging and upgrades](docs/packaging.md) for older installations.
+Back up your feed and rerun the Quick start installer. Existing `npx skills` installations stay under your control. For older binaries without a receipt, see [migration](docs/packaging.md#upgrading-an-existing-installation).
 
-`~/.local/bin/afeed uninstall` removes the managed hooks, plugin and macOS LaunchAgent. It keeps the feed data, binary and skill. On Linux, stop the foreground server with Ctrl-C.
+## Uninstall
 
-</details>
+Preview with `afeed uninstall --dry-run`, then run `afeed uninstall`. It removes receipt-matching hooks, plugin, LaunchAgent, binary and skill, but keeps `~/.afeed`, modified files and external skills. To delete feed data too, use `--purge` and type `purge` (noninteractive: `--purge --yes`). Stop any foreground Linux server first.
 
 ## Development
 
